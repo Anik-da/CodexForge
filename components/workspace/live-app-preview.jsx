@@ -864,6 +864,11 @@ export function LiveAppPreview({ project }) {
         </div>
 
         <div className="flex items-center gap-2">
+          {!project?.generatedHtml && (project?.status === 'running' || project?.status === 'initializing') && (
+            <Badge variant="outline" className="border-blue-500/40 text-blue-400 bg-blue-500/10 text-[10px] font-mono animate-pulse">
+              ⚡ AI WRITING CODE...
+            </Badge>
+          )}
           {project?.generatedHtml && (
             <Badge variant="outline" className="border-purple-500/40 text-purple-300 bg-purple-500/10 text-[10px] font-mono">
               ✨ AI MODEL SYNTHESIZED
@@ -928,7 +933,7 @@ export function LiveAppPreview({ project }) {
       <CardContent className="p-0 bg-slate-950 flex justify-center items-center min-h-[460px]">
         <div className={`transition-all duration-300 ${viewMode === 'mobile' ? 'w-[375px] h-[550px] border-8 border-gray-800 rounded-3xl my-6 shadow-2xl overflow-hidden' : 'w-full h-[520px]'}`}>
           <iframe
-            key={key}
+            key={`${key}-${htmlContent?.length || 0}`}
             srcDoc={htmlContent}
             title="Live Application Preview"
             className="w-full h-full border-0 bg-slate-950"

@@ -41,7 +41,7 @@ function ProjectWorkspaceContent() {
   const [rebuilding, setRebuilding] = useState(false);
   const [isGithubOpen, setIsGithubOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [workspaceTab, setWorkspaceTab] = useState('agents');
+  const [workspaceTab, setWorkspaceTab] = useState('preview');
   const pipelineStartedRef = useRef(false);
 
   // Always scroll to top when project loads/switches
@@ -120,7 +120,7 @@ function ProjectWorkspaceContent() {
 
     try {
       setRebuilding(true);
-      setWorkspaceTab('agents');
+      setWorkspaceTab('preview');
       pipelineStartedRef.current = true;
       await OrchestratorService.rebuildProject(projectId, project?.prompt);
     } catch (err) {
@@ -135,7 +135,7 @@ function ProjectWorkspaceContent() {
 
     try {
       setRebuilding(true);
-      setWorkspaceTab('agents');
+      setWorkspaceTab('preview');
       pipelineStartedRef.current = true;
       await OrchestratorService.refineWithEnsemble(projectId, project?.prompt);
     } catch (err) {
