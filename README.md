@@ -67,17 +67,24 @@ Automatic evaluation system scores your project on:
 - **Firebase Auth** - Authentication (Email + Google)
 - **Firebase Storage** - File storage
 
-### AI & ML
-- **Hugging Face Inference API** - Code generation
-- **Qwen/Qwen2.5-Coder-32B-Instruct** - Coding agent model
-- Multi-agent orchestration system
+### AI & ML (Multi-Agent Inference Engine)
+- **OpenRouter APIs (Primary)**:
+  - `inclusionai/ling-3.0-flash:free` — High-speed flagship code synthesis
+  - `nvidia/nemotron-3-ultra-550b-a55b:free` — Deep-reasoning systems engineer
+- **Hugging Face Chat Router v1 (Fallback)**:
+  - `meta-llama/Llama-3.3-70B-Instruct` — Quality audit & core architecture
+  - `meta-llama/Llama-3.1-8B-Instruct` — Unit testing & code evaluations
+  - `deepseek-ai/DeepSeek-Coder-V2-Instruct` — Sandbox validation
+  - `codellama/CodeLlama-70b-Instruct-hf` — DevOps & infrastructure scripts
+  - `bigcode/starcoder2-15b` — Documentation & README files
 
 ## 💻 Installation
 
 ### Prerequisites
-- Node.js 18+ and Yarn
+- Node.js 18+
 - Firebase account and project
-- Hugging Face API token
+- MongoDB Atlas cluster (optional, for persistent project logs)
+- Hugging Face API token / OpenRouter API Key
 
 ### Setup
 
@@ -89,12 +96,12 @@ cd CodexForge
 
 2. **Install dependencies**
 ```bash
-yarn install
+npm install
 ```
 
 3. **Configure environment variables**
 
-Create a `.env` file:
+Create a `.env.local` file:
 ```env
 # Firebase Configuration
 NEXT_PUBLIC_FIREBASE_API_KEY=your_api_key
@@ -105,19 +112,19 @@ NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
 NEXT_PUBLIC_FIREBASE_APP_ID=your_app_id
 NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID=your_measurement_id
 
-# AI Configuration
-HUGGINGFACE_TOKEN=your_huggingface_token
+# AI Configuration (Env Fallbacks)
+NEXT_PUBLIC_OPENROUTER_API_KEY=your_openrouter_api_key
+NEXT_PUBLIC_HUGGINGFACE_TOKEN=your_huggingface_token
 
-# App Configuration
-NEXT_PUBLIC_BASE_URL=http://localhost:3000
+# MongoDB Configuration (optional)
+MONGODB_URI=your_mongodb_atlas_connection_string
 ```
 
 4. **Set up Firebase**
 - Create a Firebase project at [console.firebase.google.com](https://console.firebase.google.com)
 - Enable **Authentication** (Email/Password and Google)
 - Create a **Firestore Database**
-- Enable **Storage**
-- Copy your config to `.env`
+- Copy your config credentials to `.env.local`
 
 5. **Configure Firestore Security Rules**
 
@@ -126,10 +133,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     match /projects/{projectId} {
-      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow create: if request.auth != null;
-      allow update: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow read, write: if request.auth != null;
     }
   }
 }
@@ -137,7 +141,7 @@ service cloud.firestore {
 
 6. **Run the development server**
 ```bash
-yarn dev
+npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
@@ -149,43 +153,38 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 2. **Create a Project**
    - Click "Create New Project"
-   - Enter a description: e.g., "Build an AI Hospital Management System"
+   - Enter a description in English or Indic languages (Hindi, Bengali, Tamil, Telugu, Marathi)
+   - Optionally upload a wireframe screenshot for multimodal vision parsing
    - Click "Start Building"
 
 3. **Watch the Magic**
    - See 10 AI agents collaborate in real-time
-   - Monitor progress through the visual pipeline
-   - Read live logs as agents work
+   - Monitor progress through the visual pipeline and terminal console
 
 4. **Review Results**
-   - See evaluation scores and recommendations
-   - Review agent outputs (architecture, code, tests, docs)
-   - Export or deploy your project
+   - Run the generated sandboxed application preview
+   - Inspect agent output files and quality evaluation metrics
 
 ## 🏗️ Project Structure
 
 ```
-/app
-├── app/
-│   ├── api/              # API routes
-│   │   ├── projects/
-│   │   │   ├── start/
-│   │   │   └── update/
-│   │   └── [[...path]]/
-│   ├── auth/             # Auth page
-│   ├── dashboard/        # Dashboard
-│   ├── project/[id]/     # Project workspace
-│   ├── page.js           # Landing page
-│   ├── layout.js         # Root layout
-│   └── globals.css       # Global styles
-├── components/
-│   ├── ui/               # shadcn components
-│   └── landing/          # Landing page components
-├── lib/
-│   ├── firebase/         # Firebase config
-│   ├── agents/           # Multi-agent system
-│   ├── huggingface.js    # HF API client
-│   └── evaluation.js     # Evaluation logic
+/
+├── app/                  # Next.js App Router Pages & API Routes
+│   ├── api/
+│   │   └── projects/     # MongoDB log & sync routes
+│   ├── auth/             # Authentication interface
+│   ├── dashboard/        # Main workspaces dashboard
+│   ├── project/          # Active multi-agent pipeline view
+│   ├── layout.js
+│   └── page.js           # Interactive landing page
+├── components/           # UI Components
+│   ├── ui/               # shadcn base styles
+│   └── enterprise/       # settings, headers, palletes, sync modals
+├── lib/                  # Services & Utilities
+│   ├── firebase/         # Firebase Client SDK initializer
+│   └── services/         # Orchestrator, AI, MongoDB, and Eval service layers
+├── public/               # Static assets & icons
+├── tailwind.config.js    # Design tokens and styles
 └── package.json
 ```
 

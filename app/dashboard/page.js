@@ -121,7 +121,8 @@ export default function Dashboard() {
       userId: user.uid,
       prompt: targetPrompt,
       language: selectedLanguage,
-      wireframe: uploadedImage
+      wireframe: uploadedImage,
+      workspaceId: currentWorkspace
     });
 
     setDialogOpen(false);
@@ -166,6 +167,13 @@ export default function Dashboard() {
       default: return 'from-gray-500/20 to-gray-600/20';
     }
   };
+
+  const filteredProjects = projects.filter(p => {
+    if (p.workspaceId) {
+      return p.workspaceId === currentWorkspace;
+    }
+    return currentWorkspace === 'enterprise';
+  });
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-900 via-black to-gray-900 text-white">
@@ -313,18 +321,18 @@ export default function Dashboard() {
         >
           <div className="flex items-center justify-between">
             <h3 className="text-xl font-bold text-white">Your Workspace Projects</h3>
-            <span className="text-xs text-gray-400 font-mono">{projects.length} Total Projects</span>
+            <span className="text-xs text-gray-400 font-mono">{filteredProjects.length} Total Projects</span>
           </div>
 
-          {projects.length === 0 ? (
+          {filteredProjects.length === 0 ? (
             <Card className="bg-white/5 border-white/10">
               <CardContent className="py-12 text-center">
-                <p className="text-gray-400">No projects yet. Create your first project or launch a template to get started!</p>
+                <p className="text-gray-400">No projects in this workspace yet. Create your first project or launch a template to get started!</p>
               </CardContent>
             </Card>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {projects.map((project, index) => (
+              {filteredProjects.map((project, index) => (
                 <motion.div
                   key={project.id}
                   initial={{ opacity: 0, y: 20 }}
