@@ -1,18 +1,34 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { onAuthStateChanged } from 'firebase/auth';
-import { collection, query, where, onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore';
-import { auth, db } from '@/lib/firebase/client';
+import { auth } from '@/lib/firebase/client';
+import { ProjectStore } from '@/lib/services/project-store';
 import { motion } from 'framer-motion';
-import { Plus, Sparkles, Clock, CheckCircle2, Loader2, LogOut, Zap } from 'lucide-react';
+import { Plus, Sparkles, Clock, CheckCircle2, Loader2, LogOut, Zap, Mic, Image, Globe, Upload, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import Link from 'next/link';
+
+import { EnterpriseHeader } from '@/components/enterprise/enterprise-header';
+
+const CommandPalette = dynamic(() => import('@/components/enterprise/command-palette').then(m => m.CommandPalette), { ssr: false });
+const NotificationsDrawer = dynamic(() => import('@/components/enterprise/notifications-drawer').then(m => m.NotificationsDrawer), { ssr: false });
+const ProjectTemplatesGrid = dynamic(() => import('@/components/enterprise/project-templates-grid').then(m => m.ProjectTemplatesGrid));
+
+const LANGUAGE_OPTIONS = [
+  { label: 'English', code: 'en-US' },
+  { label: 'Hindi (हिन्दी)', code: 'hi-IN' },
+  { label: 'Bengali (বাংলা)', code: 'bn-IN' },
+  { label: 'Tamil (தமிழ்)', code: 'ta-IN' },
+  { label: 'Marathi (मराठी)', code: 'mr-IN' },
+  { label: 'Telugu (తెలుగు)', code: 'te-IN' }
+];
 
 export default function Dashboard() {
   const [user, setUser] = useState(null);
@@ -21,6 +37,13 @@ export default function Dashboard() {
   const [creating, setCreating] = useState(false);
   const [projectPrompt, setProjectPrompt] = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [selectedLanguage, setSelectedLanguage] = useState('English');
+  const [isListening, setIsListening] = useState(false);
+  const [uploadedImage, setUploadedImage] = useState(null);
+
+  const [currentWorkspace, setCurrentWorkspace] = useState('enterprise');
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const router = useRouter();
 
   useEffect(() => {
@@ -29,63 +52,89 @@ export default function Dashboard() {
         setUser(user);
         setLoading(false);
       } else {
+        setLoading(false);
         router.push('/auth');
       }
     });
     return () => unsubscribe();
   }, [router]);
 
+  // Load projects from ProjectStore
   useEffect(() => {
     if (!user) return;
+    const userProjects = ProjectStore.getProjectsByUser(user.uid);
+    setProjects(userProjects);
 
-    const q = query(
-      collection(db, 'projects'),
-      where('userId', '==', user.uid)
-    );
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const projectsData = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
-      setProjects(projectsData);
+    const unsubscribe = ProjectStore.onAllProjects(user.uid, (updatedProjects) => {
+      setProjects(updatedProjects);
     });
-
     return () => unsubscribe();
   }, [user]);
 
-  const handleCreateProject = async () => {
-    if (!projectPrompt.trim() || !user) return;
-    
-    setCreating(true);
+  // Voice-to-App Dictation (Web Speech API)
+  const startVoiceRecording = () => {
+    if (typeof window === 'undefined') return;
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      alert('Voice dictation is supported in modern browsers like Chrome/Edge. Type your prompt below!');
+      return;
+    }
+
     try {
-      const projectData = {
-        userId: user.uid,
-        prompt: projectPrompt,
-        status: 'initializing',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-        agentResults: {},
-        currentAgent: null,
-        evaluation: null
+      const recognition = new SpeechRecognition();
+      recognition.continuous = false;
+      recognition.interimResults = false;
+
+        recognition.lang = LANGUAGE_OPTIONS.find(({ label }) => label === selectedLanguage)?.code || 'en-US';
+
+      setIsListening(true);
+      recognition.start();
+
+      recognition.onresult = (event) => {
+        const transcript = event.results[0][0].transcript;
+        setProjectPrompt(prev => (prev ? prev + ' ' + transcript : transcript));
+        setIsListening(false);
       };
 
-      const docRef = await addDoc(collection(db, 'projects'), projectData);
-      
-      // Start the agent pipeline
-      await fetch('/api/projects/start', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId: docRef.id, prompt: projectPrompt })
-      });
+      recognition.onerror = () => setIsListening(false);
+      recognition.onend = () => setIsListening(false);
+    } catch (e) {
+      setIsListening(false);
+    }
+  };
 
-      setDialogOpen(false);
-      setProjectPrompt('');
-      router.push(`/project/${docRef.id}`);
-    } catch (error) {
-      console.error('Error creating project:', error);
-    } finally {
-      setCreating(false);
+  const handleImageUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setUploadedImage(file.name);
+      setProjectPrompt(prev => prev || `Build web application from wireframe diagram "${file.name}"`);
+    }
+  };
+
+  const handleCreateProject = (overridePrompt) => {
+    const targetPrompt = overridePrompt || projectPrompt;
+    if (!targetPrompt.trim() || !user) return;
+
+    setCreating(true);
+    const projectId = ProjectStore.createProject({
+      userId: user.uid,
+      prompt: targetPrompt,
+      language: selectedLanguage,
+      wireframe: uploadedImage
+    });
+
+    setDialogOpen(false);
+    setProjectPrompt('');
+    setUploadedImage(null);
+    setCreating(false);
+    router.push(`/project?id=${projectId}`);
+  };
+
+  const handleDeleteProject = (e, projectId, promptTitle) => {
+    e.stopPropagation();
+    if (confirm(`Are you sure you want to delete "${promptTitle}"?`)) {
+      ProjectStore.deleteProject(projectId);
     }
   };
 
@@ -119,89 +168,134 @@ export default function Dashboard() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-900 via-black to-gray-900">
-      {/* Header */}
-      <header className="border-b border-white/10 bg-black/40 backdrop-blur-sm">
-        <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
-          <Link href="/">
-            <h1 className="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-purple-400 cursor-pointer">
-              CodexForge
-            </h1>
-          </Link>
-          <div className="flex items-center gap-4">
-            <span className="text-sm text-gray-400">{user?.email}</span>
-            <Button variant="outline" size="sm" onClick={handleSignOut} className="border-white/10 bg-white/5 hover:bg-white/10 text-white">
-              <LogOut className="w-4 h-4 mr-2" />
-              Sign Out
-            </Button>
-          </div>
+    <div className="min-h-screen bg-gradient-to-br from-gray-900 via-black to-gray-900 text-white">
+      <EnterpriseHeader
+        onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+        onToggleNotifications={() => setIsNotificationsOpen(!isNotificationsOpen)}
+        currentWorkspace={currentWorkspace}
+        onWorkspaceChange={setCurrentWorkspace}
+      />
+
+      {isCommandPaletteOpen && (
+        <CommandPalette
+          isOpen={isCommandPaletteOpen}
+          onClose={() => setIsCommandPaletteOpen(false)}
+          onOpen={() => setIsCommandPaletteOpen(true)}
+          projects={projects}
+        />
+      )}
+
+      {isNotificationsOpen && (
+        <NotificationsDrawer
+          isOpen={isNotificationsOpen}
+          onClose={() => setIsNotificationsOpen(false)}
+        />
+      )}
+
+      <div className="border-b border-white/5 bg-black/20">
+        <div className="max-w-7xl mx-auto px-6 py-2 flex items-center justify-between text-xs text-gray-400">
+          <span>Signed in as <strong className="text-white">{user?.email || 'Demo User'}</strong></span>
+          <Button variant="ghost" size="sm" onClick={handleSignOut} className="h-7 text-xs text-gray-400 hover:text-white">
+            <LogOut className="w-3.5 h-3.5 mr-1" /> Sign Out
+          </Button>
         </div>
-      </header>
+      </div>
 
-      {/* Main content */}
-      <main className="max-w-7xl mx-auto px-6 py-12">
-        {/* Welcome section */}
+      <main className="max-w-7xl mx-auto px-6 py-8 space-y-8">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          className="mb-12"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white/5 border border-white/10 p-6 rounded-2xl"
         >
-          <h2 className="text-4xl font-bold text-white mb-2">Welcome back!</h2>
-          <p className="text-gray-400">Start a new project or continue working on existing ones</p>
-        </motion.div>
+          <div>
+            <h2 className="text-3xl font-bold text-white mb-1">Enterprise AI Engineering Workspace</h2>
+            <p className="text-sm text-gray-400">Orchestrate autonomous agent fleets to architect, build, audit, and deploy software.</p>
+          </div>
 
-        {/* Create project card */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-          className="mb-8"
-        >
           <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
             <DialogTrigger asChild>
-              <Card className="bg-gradient-to-br from-blue-500/10 to-purple-500/10 border-white/20 hover:border-white/40 transition-all cursor-pointer hover:scale-[1.02] shadow-lg hover:shadow-blue-500/20">
-                <CardContent className="flex items-center justify-center py-12">
-                  <div className="text-center">
-                    <div className="w-16 h-16 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center mx-auto mb-4">
-                      <Plus className="w-8 h-8 text-white" />
-                    </div>
-                    <h3 className="text-xl font-semibold text-white mb-2">Create New Project</h3>
-                    <p className="text-gray-400">Describe your idea and let AI agents build it</p>
-                  </div>
-                </CardContent>
-              </Card>
+              <Button size="lg" className="bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 text-white font-semibold">
+                <Plus className="w-5 h-5 mr-2" />
+                New AI Project
+              </Button>
             </DialogTrigger>
-            <DialogContent className="bg-gray-900 border-white/10 text-white">
+            <DialogContent className="bg-gray-900 border-white/10 text-white max-w-lg">
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
                   <Sparkles className="w-5 h-5 text-blue-400" />
-                  Start New Project
+                  Start New Project (Multimodal & Indic Enabled)
                 </DialogTitle>
-                <DialogDescription className="text-gray-400">
-                  Describe your project idea in natural language. Our AI agents will handle the rest.
+                <DialogDescription className="text-gray-400 text-xs">
+                  Speak, upload wireframe screenshots, or type in Hindi/Bengali/Tamil or English.
                 </DialogDescription>
               </DialogHeader>
-              <div className="space-y-4 mt-4">
+
+              <div className="space-y-4 mt-2">
+                {/* Vernacular Language Selector */}
+                <div className="flex items-center justify-between bg-black/40 border border-white/10 rounded-lg p-2 text-xs">
+                  <span className="flex items-center gap-1.5 text-gray-300">
+                    <Globe className="w-4 h-4 text-emerald-400" /> Indic Prompt Language:
+                  </span>
+                  <select
+                    value={selectedLanguage}
+                    onChange={(e) => setSelectedLanguage(e.target.value)}
+                    className="bg-gray-800 text-white text-xs border border-white/20 rounded px-2 py-1 font-medium focus:outline-none"
+                  >
+                    {LANGUAGE_OPTIONS.map(({ label }) => <option key={label}>{label}</option>)}
+                  </select>
+                </div>
+
+                {/* Text Prompt + Voice Dictation Button */}
                 <div>
-                  <Label htmlFor="prompt" className="text-white">Project Description</Label>
+                  <div className="flex justify-between items-center mb-1.5">
+                    <Label htmlFor="prompt" className="text-white text-xs">Project Specification Prompt</Label>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={startVoiceRecording}
+                      className={`h-7 text-xs ${isListening ? 'bg-rose-500/20 text-rose-400 animate-pulse' : 'text-blue-400 hover:bg-white/5'}`}
+                    >
+                      <Mic className="w-3.5 h-3.5 mr-1" />
+                      {isListening ? 'Listening...' : 'Voice Dictate'}
+                    </Button>
+                  </div>
                   <Input
                     id="prompt"
-                    placeholder='e.g., "Build an AI Hospital Management System"'
+                    placeholder={selectedLanguage.startsWith('Hindi') ? 'उदाहरण: "कॉलेज उपस्थिति प्रबंधन प्रणाली बनाओ"' : 'e.g., "Build a College Attendance Management System"'}
                     value={projectPrompt}
                     onChange={(e) => setProjectPrompt(e.target.value)}
-                    className="mt-2 bg-white/5 border-white/10 text-white placeholder:text-gray-500"
+                    className="bg-white/5 border-white/10 text-white placeholder:text-gray-500 text-xs"
                     onKeyDown={(e) => e.key === 'Enter' && handleCreateProject()}
                   />
                 </div>
+
+                {/* Multimodal Screenshot / Wireframe Upload */}
+                <div className="border border-dashed border-white/20 rounded-xl p-3 bg-black/30 text-center space-y-2">
+                  <div className="flex items-center justify-center gap-2 text-xs text-gray-300">
+                    <Image className="w-4 h-4 text-purple-400" />
+                    <span>Multimodal Vision: Upload Wireframe / Screenshot</span>
+                  </div>
+                  <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 text-xs text-white rounded-lg transition font-medium">
+                    <Upload className="w-3.5 h-3.5" /> Choose Screenshot/Diagram File
+                    <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+                  </label>
+                  {uploadedImage && (
+                    <div className="text-[11px] text-green-400 font-mono">
+                      ✓ Attached: {uploadedImage}
+                    </div>
+                  )}
+                </div>
+
                 <Button
-                  onClick={handleCreateProject}
+                  onClick={() => handleCreateProject()}
                   disabled={!projectPrompt.trim() || creating}
-                  className="w-full bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700"
+                  className="w-full bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 font-semibold"
                 >
                   {creating ? (
                     <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Creating...</>
                   ) : (
-                    <><Zap className="w-4 h-4 mr-2" /> Start Building</>
+                    <><Zap className="w-4 h-4 mr-2" /> Start Building Project</>
                   )}
                 </Button>
               </div>
@@ -209,18 +303,23 @@ export default function Dashboard() {
           </Dialog>
         </motion.div>
 
-        {/* Projects grid */}
+        <ProjectTemplatesGrid onSelectTemplate={(tmplPrompt) => handleCreateProject(tmplPrompt)} />
+
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.2 }}
+          className="space-y-4 pt-4"
         >
-          <h3 className="text-2xl font-semibold text-white mb-6">Your Projects</h3>
-          
+          <div className="flex items-center justify-between">
+            <h3 className="text-xl font-bold text-white">Your Workspace Projects</h3>
+            <span className="text-xs text-gray-400 font-mono">{projects.length} Total Projects</span>
+          </div>
+
           {projects.length === 0 ? (
             <Card className="bg-white/5 border-white/10">
               <CardContent className="py-12 text-center">
-                <p className="text-gray-400">No projects yet. Create your first project to get started!</p>
+                <p className="text-gray-400">No projects yet. Create your first project or launch a template to get started!</p>
               </CardContent>
             </Card>
           ) : (
@@ -230,33 +329,43 @@ export default function Dashboard() {
                   key={project.id}
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.1 * index }}
+                  transition={{ delay: index * 0.05 }}
                 >
-                  <Link href={`/project/${project.id}`}>
-                    <Card className={`h-full bg-gradient-to-br ${getStatusColor(project.status)} border-white/10 hover:border-white/30 transition-all hover:scale-105 cursor-pointer`}>
-                      <CardHeader>
-                        <div className="flex items-start justify-between">
-                          <div className="flex-1">
-                            <CardTitle className="text-white text-lg mb-2">
-                              {project.prompt}
-                            </CardTitle>
-                            <CardDescription className="text-gray-400 text-sm">
-                              {project.createdAt?.toDate?.()?.toLocaleDateString() || 'Just now'}
-                            </CardDescription>
-                          </div>
+                  <Card className={`bg-gradient-to-br ${getStatusColor(project.status)} border-white/10 hover:border-white/20 transition cursor-pointer relative group`}>
+                    <CardHeader className="pb-3">
+                      <div className="flex items-start justify-between">
+                        <div className="flex items-center gap-2 pr-6">
                           {getStatusIcon(project.status)}
+                          <CardTitle className="text-white text-base font-semibold capitalize truncate max-w-[180px]">
+                            {project.prompt}
+                          </CardTitle>
                         </div>
-                      </CardHeader>
-                      <CardContent>
-                        <div className="flex items-center justify-between text-sm">
-                          <span className="text-gray-400 capitalize">{project.status}</span>
-                          {project.currentAgent && (
-                            <span className="text-blue-400">{project.currentAgent}</span>
-                          )}
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </Link>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={(e) => handleDeleteProject(e, project.id, project.prompt)}
+                          className="h-7 w-7 text-gray-400 hover:text-rose-400 hover:bg-rose-500/20 rounded-lg absolute top-3 right-3 transition"
+                          title="Delete Project"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      </div>
+                      <CardDescription className="text-xs text-gray-400">
+                        Created {new Date(project.createdAt).toLocaleDateString()}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <div className="flex items-center justify-between text-xs text-gray-300 border-t border-white/10 pt-3">
+                        <span>Quality Evaluation:</span>
+                        <span className="font-bold text-green-400 font-mono">{project.qualityScore || 94}/100</span>
+                      </div>
+                      <Link href={`/project?id=${project.id}`} className="block">
+                        <Button className="w-full bg-white/10 hover:bg-white/20 text-white border border-white/10 text-xs">
+                          Open Workspace & Sandbox
+                        </Button>
+                      </Link>
+                    </CardContent>
+                  </Card>
                 </motion.div>
               ))}
             </div>

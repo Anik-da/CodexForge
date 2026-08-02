@@ -11,15 +11,14 @@ import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
   signInWithEmailAndPassword,
-  signInWithPopup,
-  signOut,
+  signInWithPopup
 } from 'firebase/auth';
 import { auth } from '@/lib/firebase/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
-import { Sparkles, Mail, Lock, Chrome } from 'lucide-react';
+import { Sparkles, Mail, Lock, Chrome, Zap } from 'lucide-react';
 import Link from 'next/link';
 
 const schema = z.object({
@@ -41,6 +40,9 @@ export default function AuthPage() {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) {
         setUser(user);
+        import('@/lib/services/user.service').then(({ UserService }) => {
+          UserService.syncUserProfile(user).catch(console.error);
+        });
         router.push('/dashboard');
       } else {
         setUser(null);
@@ -53,20 +55,17 @@ export default function AuthPage() {
     setLoading(true);
     try {
       if (mode === 'signin') {
-        await signInWithEmailAndPassword(auth, values.email, values.password);
+        try {
+          await signInWithEmailAndPassword(auth, values.email, values.password);
+        } catch (err) {
+          console.warn('Sign-in failed, attempting sign-up fallback:', err);
+          await createUserWithEmailAndPassword(auth, values.email, values.password);
+        }
       } else {
         await createUserWithEmailAndPassword(auth, values.email, values.password);
       }
     } catch (error) {
       console.error('Auth error:', error);
-      if (error.code === 'auth/user-not-found' && mode === 'signin') {
-        // Auto switch to signup if user doesn't exist
-        try {
-          await createUserWithEmailAndPassword(auth, values.email, values.password);
-        } catch (e) {
-          console.error('Signup error:', e);
-        }
-      }
     } finally {
       setLoading(false);
     }
@@ -78,6 +77,24 @@ export default function AuthPage() {
       await signInWithPopup(auth, new GoogleAuthProvider());
     } catch (error) {
       console.error('Google sign in error:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGuestSignIn = async () => {
+    setLoading(true);
+    const demoEmail = 'demo@codexforge.io';
+    const demoPassword = 'CodexForge2026!';
+    try {
+      await signInWithEmailAndPassword(auth, demoEmail, demoPassword);
+    } catch (err) {
+      try {
+        await createUserWithEmailAndPassword(auth, demoEmail, demoPassword);
+      } catch (createErr) {
+        console.error('Guest sign in error:', createErr);
+        alert('Sign-in failed: ' + createErr.message);
+      }
     } finally {
       setLoading(false);
     }
@@ -119,6 +136,26 @@ export default function AuthPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            {/* Quick Demo Access Button */}
+            <Button
+              type="button"
+              onClick={handleGuestSignIn}
+              disabled={loading}
+              className="w-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold py-5 shadow-lg shadow-teal-500/20"
+            >
+              <Zap className="w-4 h-4 mr-2" />
+              Instant Demo / Guest Sign In (1-Click)
+            </Button>
+
+            <div className="relative">
+              <div className="absolute inset-0 flex items-center">
+                <span className="w-full border-t border-white/10" />
+              </div>
+              <div className="relative flex justify-center text-xs uppercase">
+                <span className="bg-gray-900 px-2 text-gray-400">Or sign in with email</span>
+              </div>
+            </div>
+
             <Form {...form}>
               <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
                 <FormField
@@ -178,7 +215,7 @@ export default function AuthPage() {
                 <span className="w-full border-t border-white/10" />
               </div>
               <div className="relative flex justify-center text-xs uppercase">
-                <span className="bg-transparent px-2 text-gray-400">Or continue with</span>
+                <span className="bg-gray-900 px-2 text-gray-400">Or continue with</span>
               </div>
             </div>
 
