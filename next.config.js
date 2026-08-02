@@ -1,5 +1,5 @@
 const nextConfig = {
-  output: 'export',
+  output: process.env.EXPORT_STATIC === 'true' ? 'export' : undefined,
   compress: true,
   images: {
     unoptimized: true,
